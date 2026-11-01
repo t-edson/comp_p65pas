@@ -12,7 +12,9 @@ var
   i: byte;
   s: string;
 begin
-  i := 1 + length(s);
+//  i := 1 + length(s);
+  s := 'Nombre: ' + BoolToStr(true);
+  
 //  con := [1, 2, 3];
 //  col := Rojo;
 //arr3[0]:=3;

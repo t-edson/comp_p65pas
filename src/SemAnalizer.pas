@@ -2175,244 +2175,96 @@ procedure TSemanticAnalyzer.RegisterIntrinsicProcedures;
 {Registra Procedimientos intrínsecos (del sistema) en la tabla de símbolos.}
 var
   Sym: TSymbol;
-  Param: TVarDecl;
-  DummyPos: TSrcPos;
 begin
-  DummyPos.idCtx := 0;
-  DummyPos.row := 0;
-  DummyPos.col := 0;
   //---------- WRITE
   Sym := TSymbol.Create('WRITE', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- WRITELN
   Sym := TSymbol.Create('WRITELN', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- READ
   Sym := TSymbol.Create('READ', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- READLN
   Sym := TSymbol.Create('READLN', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- NEW
   Sym := TSymbol.Create('NEW', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- DISPOSE
   Sym := TSymbol.Create('DISPOSE', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
   //---------- LENGTH
   Sym := TSymbol.Create('LENGTH', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_INTEG;    //Puede cambiar a BYTE dependiendo del argumento.
-  SYS_LENGTH := Sym;  //Guarda referencia directa.
-  //Parámetros: argumentos variables (array of const)
-  Param := TVarDecl.Create('Args', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
+  SYS_LENGTH := Sym;
   //---------- INTTOSTR (INTEGER → STRING)
   Sym := TSymbol.Create('INTTOSTR', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_STRING;
-  SYS_INTTOSTR := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('INTEGER', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_INTTOSTR := Sym;
   //---------- FLOATTOSTR (REAL → STRING)
   Sym := TSymbol.Create('FLOATTOSTR', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_STRING;
-  SYS_FLOATTOSTR := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('REAL', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_FLOATTOSTR := Sym;
   //---------- BOOLTOSTR (BOOLEAN → STRING)
   Sym := TSymbol.Create('BOOLTOSTR', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_STRING;
-  SYS_BOOLTOSTR := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('BOOLEAN', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_BOOLTOSTR := Sym;
   //---------- STRTOINT (STRING → INTEGER)
   Sym := TSymbol.Create('STRTOINT', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_INTEG;
-  SYS_STRTOINT := Sym;
-  Param := TVarDecl.Create('S', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('STRING', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_STRTOINT := Sym;
   //---------- STRTOFLOAT (STRING → REAL)
   Sym := TSymbol.Create('STRTOFLOAT', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_REAL;
-  SYS_STRTOFLOAT := Sym;
-  Param := TVarDecl.Create('S', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('STRING', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_STRTOFLOAT := Sym;
   //---------- STRTOBOOL (STRING → BOOLEAN)
   Sym := TSymbol.Create('STRTOBOOL', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_BOOL;
-  SYS_STRTOBOOL := Sym;
-  Param := TVarDecl.Create('S', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('STRING', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
+  SYS_STRTOBOOL := Sym;
   //---------- CHR (ordinal → CHAR)
   Sym := TSymbol.Create('CHR', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_CHAR;
-  SYS_CHR := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('INTEGER', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_CHR := Sym;
   //---------- SQRT (numérico → REAL)
   Sym := TSymbol.Create('SQRT', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_REAL;
-  SYS_SQRT := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('REAL', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_SQRT := Sym;
   //---------- ABS (numérico → mismo tipo)
   Sym := TSymbol.Create('ABS', skFunction);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
   Sym.ReturnType := TYPE_INTEG;   // Tipo por defecto; se ajusta en VisitProcFunctCall
-  SYS_ABS := Sym;
-  Param := TVarDecl.Create('Value', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('REAL', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
-
+  SYS_ABS := Sym;
   //---------- SETLENGTH (var arr: dynamic array; NewLength: integer)
   Sym := TSymbol.Create('SETLENGTH', skProcedure);
-  Sym.Declaration := nil;
   Sym.IsIntrinsic := True;
-  Sym.Parameters := TASTNodeList.Create(True);
-  SYS_SETLENGTH := Sym;
-  // Parámetro 1: el arreglo (por referencia)
-  Param := TVarDecl.Create('Arr', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('ARRAY_OF_CONST', DummyPos);  // Tipo genérico
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Param.ParamType := ptyVar;   // ← IMPORTANTE: por referencia
-  Sym.Parameters.Add(Param);
-  // Parámetro 2: el nuevo tamaño
-  Param := TVarDecl.Create('NewLength', DummyPos);
-  Param.TypeDef := TAliasTypeDef.Create('INTEGER', DummyPos);
-  Param.TypeOwner := True;
-  Param.IsParameter := True;
-  Param.ParamType := ptyNone;   // por valor
-  Sym.Parameters.Add(Param);
   FGlobalScope.Declare(Sym);
+  SYS_SETLENGTH := Sym;
 end;
 constructor TSemanticAnalyzer.Create(Amsg: TMessageManager; Alex: TAleLexer);
 begin
