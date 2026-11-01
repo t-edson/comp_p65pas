@@ -8,20 +8,11 @@ type
 //  TIndice = 1..MAXIMO;
 //  TDia = (Lunes, Martes, Miercoles, Jueves, Viernes, Sabado, Domingo);
 //  TTabla = array['a'..'z'] of integer;
-  TTipoValor =  (vtEntero, vtReal, vtString, vtBooleano);
-
-  TValor = record
-    case tipo: TTipoValor of
-      vtEntero: (valor_entero: integer);
-      vtReal: (valor_real: real);
-  end;
-
 var
-  Valores: TValor;
-  Valor: TTipoValor;
+  i: byte;
+  s: string;
 begin
-    Valores.tipo := vtEntero;
-//  i := MAXIMO;
+  i := 1 + length(s);
 //  con := [1, 2, 3];
 //  col := Rojo;
 //arr3[0]:=3;

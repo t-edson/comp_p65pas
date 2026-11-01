@@ -1514,20 +1514,25 @@ begin
       GenError(FuncRef.Name + ' no es una función o procedimiento', ProcFuncCall.SrcPos);
       Exit;
     end;
-    //Enlaza referencia a la declaración, si existe
-    if not Sym.IsIntrinsic then begin
-      //Debe haber declaración
-      if Sym.Declaration.NodeType = ntProcFunctDecl then begin
-        //Su declaración figura como procedimiento o función
-        ProcFuncCall.Declaration := TProcFunctDecl(Sym.Declaration); //Enlaza a declaración
-      end else begin  //Figura como otra cosa
-        GenError('Declaración inválida para: ' + FuncRef.Name, ProcFuncCall.SrcPos);
-        Exit;
-      end;
-    end;
     //Completa atributos
     ProcFuncCall.IsProcedure := (Sym.Kind = skProcedure);   //Aquí se puede saber si es proc. o función.
     ProcFuncCall.IsIntrinsic := Sym.IsIntrinsic;            //Y si es del sistema.
+    //Valida el uso de los procedimiento o actualiza el tipo de retorno de las funciones.
+    if ProcFuncCall.IsProcedure then begin
+      //Verificar que se use en una sentencia y no en una expresión.
+      Parent := ProcFuncCall.Parent;
+      if Parent = Nil then
+        //No se identifica al padre
+      else if Parent.NodeType = ntBlock then
+        // OK: está en una sentencia
+      else begin
+        GenError('El procedimiento ' + FuncRef.Name + ' no puede usarse como expresión',
+              ProcFuncCall.SrcPos);
+      end;
+    end else begin
+      //Es una función. Actualiza el tipo que devuelve.
+      ProcFuncCall.ExpTypeDef := Sym.ReturnType;   //Puede cambiar en funciones del sistema.
+    end;
     //Verifica argumentos
     if Sym.IsIntrinsic then begin
       //Verificación flexible: aceptan cualquier número de argumentos
@@ -1536,8 +1541,61 @@ begin
         VisitNode(ProcFuncCall.Arguments[i]);
         // No verificamos tipos estrictos
       end;
-    end else begin
-      //Proc./Funciones normales
+      //Validaciones específicas de las funciones del sistema.
+      if Sym = SYS_LENGTH then begin
+        //Caso especial. Se puede optimizar.
+        if ProcFuncCall.Arguments.Count <> 1 then begin
+          GenError('LENGTH espera exactamente un argumento', ProcFuncCall.SrcPos);
+          Exit;
+        end;
+        Argument := ProcFuncCall.Arguments[0];
+        //Length() puede devolver un BYTE o INTEGER dependiendo del argumento.
+        ProcFuncCall.ExpTypeDef := GetLengthType(Argument);  //Puede generar error.
+      end else if Sym = SYS_SETLENGTH then begin
+        //Verificar número de argumentos
+        if ProcFuncCall.Arguments.Count <> 2 then begin
+          GenError('SETLENGTH espera exactamente 2 argumentos', ProcFuncCall.SrcPos);
+          Exit;
+        end;
+        {No se implementará SETLENGTH por ahora puesto que la CPU6502 es limitada para la
+        gestión de memoria dinámica.}
+      end else if Sym = SYS_CHR then begin
+        if ProcFuncCall.Arguments.Count <> 1 then begin
+          GenError('CHR espera exactamente un argumento', ProcFuncCall.SrcPos);
+          Exit;
+        end;
+        ArgType := ProcFuncCall.Arguments[0].ExpTypeDef;
+        if (ArgType = nil) or (not ArgType.GetFinalDef.IsOrdinal) then
+          GenError('CHR espera un argumento ordinal', ProcFuncCall.Arguments[0].SrcPos);
+      end else if Sym = SYS_SQRT then begin
+        if ProcFuncCall.Arguments.Count <> 1 then begin
+          GenError('SQRT espera exactamente un argumento', ProcFuncCall.SrcPos);
+          Exit;
+        end;
+        ArgType := ProcFuncCall.Arguments[0].ExpTypeDef;
+        if (ArgType = nil) or (not ArgType.GetFinalDef.IsNumeric) then
+          GenError('SQRT espera un argumento numérico', ProcFuncCall.Arguments[0].SrcPos);
+      end else if Sym = SYS_ABS then begin
+        if ProcFuncCall.Arguments.Count <> 1 then begin
+          GenError('ABS espera exactamente un argumento', ProcFuncCall.SrcPos);
+          Exit;
+        end;
+        ArgType := ProcFuncCall.Arguments[0].ExpTypeDef;
+        if (ArgType = nil) or (not ArgType.GetFinalDef.IsNumeric) then
+          GenError('ABS espera un argumento numérico', ProcFuncCall.Arguments[0].SrcPos);
+        //El tipo de retorno es el mismo que el del argumento
+        ProcFuncCall.ExpTypeDef := ArgType;
+      end;
+    end else begin  //Proc./Funciones normales
+      //Enlaza referencia a la declaración, si existe.
+      if Sym.Declaration.NodeType = ntProcFunctDecl then begin
+        //Su declaración figura como procedimiento o función
+        ProcFuncCall.Declaration := TProcFunctDecl(Sym.Declaration); //Enlaza a declaración
+      end else begin  //Figura como otra cosa
+        GenError('Declaración inválida para: ' + FuncRef.Name, ProcFuncCall.SrcPos);
+        Exit;
+      end;
+      //Valida parámetros
       if Sym.Parameters <> nil then begin
         if ProcFuncCall.Arguments.Count <> Sym.Parameters.Count then
           GenError('Número incorrecto de argumentos para ' + FuncRef.Name + ' (esperaba ' +
@@ -1559,34 +1617,6 @@ begin
         //Sin parámetros declarados, verifica que no haya argumentos
         if ProcFuncCall.Arguments.Count > 0 then
           GenError(FuncRef.Name + ' no acepta argumentos', ProcFuncCall.SrcPos);
-      end;
-    end;
-    //Si es procedimiento, verificar que se use como sentencia
-    if ProcFuncCall.IsProcedure then begin
-      //Verificar contexto: ¿está en una sentencia o en una expresión?
-      Parent := ProcFuncCall.Parent;
-      if Parent = Nil then
-        //No se identifica al padre
-      else if Parent.NodeType = ntBlock then
-        // OK: está en una sentencia
-      else begin
-        GenError('El procedimiento ' + FuncRef.Name + ' no puede usarse como expresión',
-              ProcFuncCall.SrcPos);
-      end;
-    end else begin
-      //Es función. Debe devolver un tipo.
-      if Sym = SYS_LENGTH then begin
-        //Caso especial. Se puede optimizar.
-        if ProcFuncCall.Arguments.Count <> 1 then begin
-          GenError('LENGTH espera exactamente un argumento', ProcFuncCall.SrcPos);
-          Exit;
-        end;
-        Argument := ProcFuncCall.Arguments[0];
-        //Length() puede devolver un BYTE o INTEGER dependiendo del argumento.
-        ProcFuncCall.ExpTypeDef := GetLengthType(Argument);  //Puede generar error.
-      end else begin
-        //Para las otras funciones, tomamos el valor directamente
-        ProcFuncCall.ExpTypeDef := Sym.ReturnType;
       end;
     end;
   end else begin
