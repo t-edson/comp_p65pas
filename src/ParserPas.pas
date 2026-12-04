@@ -808,7 +808,8 @@ begin
     Exit;
   end;
   while not HayError do begin
-    // Verificar si es parámetro var
+    // Verificar si es parámetro especial
+    paramType := ptyNone;
     if tokIdent = tiVAR then begin       //VAR
       paramType := ptyVar;
       Next;
@@ -934,47 +935,22 @@ var
 begin
   ArrayTypeDef := TArrayTypeDef.Create(lex.GetSrcPos);
   if tokIdent = tiARRAY then Next;     //Consume ARRAY, pero se acepta también que vaya "["
-  if tokIdent = tiBRACK_OP then begin    //Es un arreglo estático: ARRAY[1..3] OF ...
+  if tokIdent = tiBRACK_OP then begin    //Arreglo estático: ARRAY[1..3] OF ...
     Next;     //Consume "[".
     while not HayError do begin
-      //LowExpr := ParseFactor;
-      //if HayError then Break;
-      //if tokIdent = tiDOTDOT then begin
-      //  Next;
-      //  HighExpr := ParseFactor;
-      //  if HayError then begin
-      //    LowExpr.Free;
-      //    ArrayTypeDef.Free;
-      //    Exit(nil);
-      //  end;
-      //  ArrayTypeDef.AddIndex(TValueRange.Create(LowExpr, HighExpr, lex.GetSrcPos));
-      //end else if tokIdent = tiBRACK_CL then begin
-      //  //Es una definición corta: ARRAY[5] OF ...
-      //  HighExpr := Nil;   //Indica de esta forma que es la forma simplificada
-      //  //LowExpr := TNumberLiteral.Create(0, lex.GetSrcPos);   //Índice menor = 0
-      //  ArrayTypeDef.AddIndex(TValueRange.Create(LowExpr, HighExpr, lex.GetSrcPos));
-      //end else begin   //Sigue otra cosa
-      //  GenError('Se esperaba ".." o "]" en el rango del arreglo');
-      //  LowExpr.Free;
-      //  ArrayTypeDef.Free;
-      //  Exit(nil);
-      //end;
-
       index := ParseTypeDefinition;  //Dejamos la validación del tipo al análisis semántico
       if HayError then begin
         ArrayTypeDef.Free;
         Exit(nil);
       end;
       ArrayTypeDef.AddIndex(index);
-
       if tokIdent = tiCOMMA then Next else Break;   //Valida si sigue otra dimensión
     end;
     if not ConsumeTok(tiBRACK_CL, 'Se esperaba "]"') then begin
       ArrayTypeDef.Free;
       Exit(nil);
     end;
-  end else begin
-    //Debe ser declaración de arreglo dinámico.
+  end else begin        //Debe ser declaración de arreglo dinámico.
     ArrayTypeDef.IsDynamic := True;
     //Creamos un índice numérico
     index := TAliasTypeDef.Create('BYTE', lex.GetSrcPos);

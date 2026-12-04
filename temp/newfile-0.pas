@@ -1,20 +1,12 @@
 program muestra; 
-const
-  MAXIMO = 100;
-type
-  //TConjunto = set of byte;
-  //TColores = (rojo, azul, amarillo, verde, morado);
-  //TSubrango = azul..verde;
-//  TIndice = 1..MAXIMO;
-//  TDia = (Lunes, Martes, Miercoles, Jueves, Viernes, Sabado, Domingo);
-//  TTabla = array['a'..'z'] of integer;
 var
-  i: byte;
-  s: string;
+  numByte: byte;
+  pByte: ^byte;
 begin
+  pByte := @numByte;
+
+
 //  i := 1 + length(s);
-  s := 'Nombre: ' + BoolToStr(true);
-  
 //  con := [1, 2, 3];
 //  col := Rojo;
 //arr3[0]:=3;

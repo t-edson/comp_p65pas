@@ -139,9 +139,6 @@ type
     function ResolveType(const TypeName: string): TTypeDef;
     function GetFinalTypeDef(TypeDef: TTypeDef): TTypeDef;
     function ResolveTypeDef(TypeDef: TTypeDef): TTypeDef;
-    public
-    function GetTypeOf(Expr: TExpression): TTypeDef;
-    private
     function AreTypesCompatible(TypeDef1, TypeDef2: TTypeDef): Boolean;
     function GetLengthType(Argument: TExpression): TTypeDef;
   private  //Registro de símbolos
@@ -416,7 +413,7 @@ begin
   if RecordVar = nil then
     Exit;
 
-  RecordType := GetTypeOf(RecordVar);
+  RecordType := RecordVar.ExpTypeDef;
   if RecordType = nil then
     Exit;
 
@@ -542,53 +539,6 @@ begin
   end else begin
     //Debe ser definición INLINE.
     Result := TypeDef;   //La definición es el mismo tipo (arreglo, registro, ...).
-  end;
-end;
-function TSemanticAnalyzer.GetTypeOf(Expr: TExpression): TTypeDef;
-{Devuelve el tipo de una expresión.  **** Esta función debe desaparecer ***}
-var
-  Sym: TSymbol;
-  ArrayVarType, RecordVarType: TTypeDef;
-  ArrayType: TArrayTypeDef;
-  Fields: TASTNodeList;
-  FieldAccess: TFieldAccess;
-  i: Integer;
-  FieldDecl: TVarDecl;
-begin
-  if Expr = nil then Exit(nil);
-  case Expr.NodeType of
-    ntNumberLiteral: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntBooleanLiteral:
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    ntStringLiteral:
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    ntIdentifierRef: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntBinaryOp: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntUnaryOp: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntProcFunctCall: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntFieldAccess: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntArrayRef: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntPointerDeref: begin
-      Result := Expr.ExpTypeDef;  //La expresión ya debe haber sido visitada
-    end;
-    ntPointerLiteral:
-      Result := TYPE_POINTR;
-    else
-      Result := nil;
   end;
 end;
 function TSemanticAnalyzer.AreTypesCompatible(TypeDef1, TypeDef2: TTypeDef): Boolean;
@@ -1481,10 +1431,18 @@ begin
       UnaryOp.ExpTypeDef := TYPE_INTEG;
     end;
     'not': begin
-      if (OpType <> nil) and (OpType.TypeName <> 'BOOLEAN') then
+      if (OpType.GetFinalDef <> TYPE_BOOL) then
         Warning('NOT aplicado a tipo no booleano', UnaryOp.Operand.SrcPos);
       UnaryOp.ExpTypeDef := TYPE_BOOL;
     end;
+    '@': begin
+      // @x: dirección de x. Producimos el tipo puntero genérico (igual que nil).
+      // La compatibilidad fina se resuelve en AreTypesCompatible().
+      UnaryOp.ExpTypeDef := TYPE_POINTR;
+    end;
+    else
+      GenError('Operador unario no soportado: ' + UnaryOp.Op, UnaryOp.SrcPos);
+      Exit;
   end;
 end;
 procedure TSemanticAnalyzer.VisitProcFunctCall(ProcFuncCall: TProcFunctCall);
@@ -1553,10 +1511,10 @@ begin
         ProcFuncCall.ExpTypeDef := GetLengthType(Argument);  //Puede generar error.
       end else if Sym = SYS_SETLENGTH then begin
         //Verificar número de argumentos
-        if ProcFuncCall.Arguments.Count <> 2 then begin
-          GenError('SETLENGTH espera exactamente 2 argumentos', ProcFuncCall.SrcPos);
-          Exit;
-        end;
+        //if ProcFuncCall.Arguments.Count <> 2 then begin
+        //  GenError('SETLENGTH espera exactamente 2 argumentos', ProcFuncCall.SrcPos);
+        //  Exit;
+        //end;
         {No se implementará SETLENGTH por ahora puesto que la CPU6502 es limitada para la
         gestión de memoria dinámica.}
       end else if Sym = SYS_CHR then begin
@@ -1605,7 +1563,7 @@ begin
         //Verifica tipos de argumentos
         for i := 0 to Min(ProcFuncCall.Arguments.Count, Sym.Parameters.Count) - 1 do begin
           VisitNode(ProcFuncCall.Arguments[i]);
-          ArgType := GetTypeOf(ProcFuncCall.Arguments[i]);
+          ArgType := ProcFuncCall.Arguments[i].ExpTypeDef;
           Param := TVarDecl(Sym.Parameters[i]);
           ResolveTypeDef(Param.TypeDef);   //*** ¿Es necesario? ¿No sería VisitNode()?
           if not AreTypesCompatible(Param.TypeDef, ArgType) then begin
@@ -1870,7 +1828,7 @@ var
 begin
   // Analizar selector
   VisitNode(CaseStmt.Selector);
-  SelectorType := GetTypeOf(CaseStmt.Selector);
+  SelectorType := CaseStmt.Selector.ExpTypeDef;
   if SelectorType = nil then
     GenError('No se puede determinar el tipo del selector', CaseStmt.Selector.SrcPos);
 
@@ -1900,7 +1858,7 @@ var
 begin
   // Analizar la expresión del WITH
   VisitNode(WithStmt.RecordVar);
-  RecordType := GetTypeOf(WithStmt.RecordVar);
+  RecordType := WithStmt.RecordVar.ExpTypeDef;
 
   // Verificar que sea un registro
   if RecordType = nil then
@@ -1932,7 +1890,7 @@ begin
     end;
     //Verificamos compatibilidad del valor de retorno
     VisitNode(ExitStmt.ReturnValue);
-    ValueType := GetTypeOf(ExitStmt.ReturnValue);
+    ValueType := ExitStmt.ReturnValue.ExpTypeDef;
     Func := GetCurrentFunction;
     if Func <> nil then begin
       ReturnType := Func.ReturnTypeDef;
