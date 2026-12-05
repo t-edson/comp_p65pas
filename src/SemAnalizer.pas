@@ -170,7 +170,7 @@ type
     procedure VisitRecordLiteral(RecordLit: TRecordLiteral);
     procedure VisitPointerLiteral(PointerLit: TPointerLiteral);
     procedure VisitSetLiteral(SetLit: TSetLiteral);
-    function VisitIdentifierRef(IdentRef: TIdentifierRef): TSymbol;
+    procedure VisitIdentifierRef(IdentRef: TIdentifierRef);
     procedure VisitBinaryOp(BinOp: TBinaryOp);
     procedure VisitUnaryOp(UnaryOp: TUnaryOp);
     procedure VisitProcFunctCall(ProcFuncCall: TProcFunctCall);
@@ -965,6 +965,10 @@ begin
   for i := 0 to ArrayType.ArrayIndexes.Count - 1 do begin
     Index := ArrayType.ArrayIndexes[i];
     VisitNode(Index);
+    if Index = nil then begin
+      GenError('Índice de arreglo no especificado', ArrayType.SrcPos);
+      Continue;
+    end;
     Index := Index.GetFinalDef;
     //Verificar que sea ordinal
     if not Index.IsOrdinal then begin
@@ -1005,6 +1009,7 @@ var
   Branch: TVariantBranch;
   astNode: TASTNode;
   Field: TVarDecl;
+  Method: TProcFunctDecl;
   SeenNames: TStringList;   // nombres de campo ya vistos (case-insensitive)
   Name: string;
 begin
@@ -1013,7 +1018,7 @@ begin
     SeenNames.Sorted := True;
     SeenNames.CaseSensitive := False;
 
-    // 1) Campos fijos
+    //Campos fijos
     for astNode in RecordType.Fields do begin
       if astNode.NodeType = ntVarDecl then begin
         Field := TVarDecl(astNode);
@@ -1030,7 +1035,7 @@ begin
       end;
     end;
 
-    // 2) Selector de variantes (si existe)
+    //Selector de variantes (si existe)
     if RecordType.VarSelector <> nil then begin
       Name := RecordType.VarSelector.Name;
       if SeenNames.IndexOf(Name) >= 0 then
@@ -1044,16 +1049,16 @@ begin
         GenError('Selector sin tipo: ' + Name, RecordType.VarSelector.SrcPos);
     end;
 
-    // 3) Campos de las ramas variantes
+    //Campos de las ramas variantes
     if RecordType.Branches <> nil then begin
       for i := 0 to RecordType.Branches.Count - 1 do begin
         Branch := RecordType.Branches[i];
 
-        // 3a) Valores selectores de la rama (no son nombres de campo, solo expresiones)
+        //Valores selectores de la rama (no son nombres de campo, solo expresiones)
         for j := 0 to Branch.SelectorValues.Count - 1 do
           VisitNode(Branch.SelectorValues[j]);
 
-        // 3b) Campos de la rama
+        //Campos de la rama
         for astNode in Branch.Fields do begin
           if astNode.NodeType = ntVarDecl then begin
             Field := TVarDecl(astNode);
@@ -1069,6 +1074,20 @@ begin
               GenError('Campo sin tipo: ' + Name, Field.SrcPos);
           end;
         end;
+      end;
+    end;
+
+    //Métodos del record (segunda pasada, después de todos los campos)
+    for astNode in RecordType.Fields do begin
+      if astNode.NodeType = ntProcFunctDecl then begin
+        Method := TProcFunctDecl(astNode);
+        // El parser no asigna RecordType; lo hacemos aquí para que
+        // VisitProcFunctDecl registre Self y los campos accesibles.
+        if Method.RecordType = nil then
+          Method.RecordType := RecordType;
+        // Un FORWARD no tiene cuerpo; VisitProcFunctDecl ya sale si IsForward.
+        if not Method.IsForward then
+          VisitProcFunctDecl(Method);
       end;
     end;
   finally
@@ -1134,7 +1153,8 @@ begin
       val2 := TNumberLiteral(expr2).IntValue;
       SubrangeType.NValues := val2 - val1 + 1;
     end else if expr2.NodeType = ntIdentifierRef then begin
-      identSymb := VisitIdentifierRef(TIdentifierRef(expr2));
+      VisitIdentifierRef(TIdentifierRef(expr2));
+      identSymb := TSymbol(TIdentifierRef(expr2).Symbol);
       if identSymb = Nil then Exit;   //Si es NIL, ya se generó el mensaje de error.
       //Debe ser una constante con nombre
       if (identSymb.Kind<>skConstant) or (identSymb.Declaration.NodeType<>ntConstDecl) then begin
@@ -1325,10 +1345,8 @@ begin
   //Asigna el tipo SET genérico para el literal. BaseType se resolverá en el contexto.
   SetLit.ExpTypeDef := TYPE_SET;  //Tipo predefinido genérico
 end;
-function TSemanticAnalyzer.VisitIdentifierRef(IdentRef: TIdentifierRef): TSymbol;
-{Visita un nodo de tipo "ntIdentifierRef".
-Devuelve una referencia a su entrada en la tabla de símbolos. Si no encuentra al
-identificador, devuelve NIL}
+procedure TSemanticAnalyzer.VisitIdentifierRef(IdentRef: TIdentifierRef);
+{Visita un nodo de tipo "ntIdentifierRef".}
 var
   Sym: TSymbol;
 begin
@@ -1336,7 +1354,7 @@ begin
   Sym := FCurrentScope.LookupRecursive(IdentRef.Name);
   if Sym = nil then begin
     GenError('Identificador no declarado: ' + IdentRef.Name, IdentRef.SrcPos);
-    Exit(nil);
+    Exit;
   end;
   //Enlaza a la declaración.
   IdentRef.Declaration := Sym.Declaration;
@@ -1363,7 +1381,6 @@ begin
     skType:
       GenError('Un tipo no puede usarse como expresión', IdentRef.SrcPos);
   end;
-  Exit(Sym);
 end;
 procedure TSemanticAnalyzer.VisitBinaryOp(BinOp: TBinaryOp);
 var
@@ -1495,7 +1512,7 @@ begin
     //Caso normal: hay un identificador.
     FuncRef := TIdentifierRef(ProcFuncCall.ProcFunRef);
     //Buscar el procedimiento/función.
-    Sym := FCurrentScope.LookupRecursive(FuncRef.Name);
+    Sym := TSymbol(FuncRef.Symbol);
     if Sym = nil then begin
       GenError('Identificador no declarado: ' + FuncRef.Name, ProcFuncCall.SrcPos);
       Exit;
@@ -1912,7 +1929,8 @@ var
 begin
   //Verificar la variable de control
   if ForLoop.ControlVar <> nil then begin
-    Sym := FCurrentScope.LookupRecursive(ForLoop.ControlVar.Name);
+    VisitNode(ForLoop.ControlVar);
+    Sym := TSymbol(ForLoop.ControlVar.Symbol);
     if Sym = nil then begin
       GenError('Variable de control no declarada: ' + ForLoop.ControlVar.Name, ForLoop.ControlVar.SrcPos)
     end else begin
@@ -2139,6 +2157,10 @@ begin
   Reset;
   RegisterBuiltinTypes;
   RegisterIntrinsicProcedures;
+  if msg.nErrors > 0 then begin
+    //El parser reportó errores; no analizamos un AST posiblemente corrupto.
+    Exit(False);
+  end;
   VisitProgram(Prog);
   Result := FErrors = 0;
 end;
