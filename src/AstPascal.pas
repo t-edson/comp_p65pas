@@ -277,9 +277,11 @@ type  //Nodos de expresiones
   private
     FName: string;
     FDeclaration: TASTNode;  //Declaración de la variable, proc/función, constante o enumerado.
+    FSymbol: TObject;        //Referencia a la tabla de símbolos.
   public
     property Name: string read FName;
     property Declaration: TASTNode read FDeclaration write FDeclaration;
+    property Symbol: TObject read FSymbol write FSymbol;
   public  //Inicialización y depuración
     constructor Create(const AName: string; const ASrcPos: TSrcPos);
     function ToString: string; override;

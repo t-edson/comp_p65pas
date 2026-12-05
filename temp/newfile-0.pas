@@ -1,4 +1,10 @@
 program muestra; 
+const
+  aaa: byte = 123;
+type TRegistro = record
+  a: byte;
+  b: byte;
+end; 
 var
   numByte: byte;
   pByte: ^byte;
@@ -8,7 +14,7 @@ begin
 
 //  i := 1 + length(s);
 //  con := [1, 2, 3];
-//  col := Rojo;
+  aaa := 123;
 //arr3[0]:=3;
 //  writeln('PROGRAMA');
 //  asm clc end;

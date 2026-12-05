@@ -29,7 +29,7 @@ type
     FDeclaration: TASTNode;      //Referencia al nodo donde se declara el símbolo.
     FScope: TScope;              //Ámbito del símbolo
     FIsForward: Boolean;
-    FIsIntrinsic: Boolean;
+    FIsIntrinsic: Boolean;       //Indica si la función es intrínseca o del sistema.
     FParameters: TASTNodeList;   //Lista de parámetros
     FReturnType: TTypeDef;       //Tipo de retorno, cuando es función.
     FOrdinalValue: Integer;      //Valor ordinal del enumerdo. Solo aplica a skEnumValue.
@@ -79,6 +79,9 @@ type
   end;
 
   //Analizador semántico
+
+  { TSemanticAnalyzer }
+
   TSemanticAnalyzer = class
   private
     msg: TMessageManager;    //Referencia al gestor de mensajes
@@ -91,6 +94,7 @@ type
     FCurrentUnit: TUnit;
     FInWith: Boolean;
     FWithScope: TScope;
+    procedure CheckAssignable(Expr: TExpression);
     procedure VisitTypeDecl(TypeDecl: TTypeDecl);
   private  //Referencias directas a los tipos predefinidos
     TYPE_BYTE,
@@ -135,7 +139,6 @@ type
     procedure EnterWithScope(RecordVar: TExpression);
     procedure ExitWithScope;
   private  //Resolución de tipos
-    function GetOrdinalValue(Expr1: TExpression): Integer;
     function ResolveType(const TypeName: string): TTypeDef;
     function GetFinalTypeDef(TypeDef: TTypeDef): TTypeDef;
     function ResolveTypeDef(TypeDef: TTypeDef): TTypeDef;
@@ -208,11 +211,13 @@ begin
   FName := AName;
   FKind := AKind;
   FTypeDef := nil;
+  FTypeDefOwner := False;
   FDeclaration := nil;
   FScope := nil;
   FIsForward := False;
   FParameters := nil;
   FReturnType := nil;
+  FIsReturnTypeOwner := False;
 end;
 destructor TSymbol.Destroy;
 begin
@@ -430,7 +435,7 @@ begin
     if TRecordTypeDef(RecordType).Fields[i].NodeType = ntVarDecl then begin
       FieldDecl := TVarDecl(TRecordTypeDef(RecordType).Fields[i]);
       Sym := TSymbol.Create(FieldDecl.Name, skField);
-      Sym.TypeDef := ResolveType(FieldDecl.TypeDef.TypeName);
+      Sym.TypeDef := FieldDecl.TypeDef;
       Sym.Declaration := FieldDecl;
       NewScope.Declare(Sym);
     end;
@@ -451,32 +456,6 @@ begin
 end;
 {$endregion}
 {$region "Resolución de tipos"}
-function TSemanticAnalyzer.GetOrdinalValue(Expr1: TExpression): Integer;
-{Esta rutina hace el parte del trabajo de un evaluador de expresiones}
-var
-  car: Char;
-begin
-  if Expr1.NodeType = ntNumberLiteral then begin
-    //Los literales numéricos tienen ya actualizado su valor
-    Exit(TNumberLiteral(Expr1).IntValue);
-  end else if Expr1.NodeType = ntStringLiteral then begin
-    //Solo los char tienen un valor ordinal
-    car := TStringLiteral(Expr1).Value[1];
-    Exit(ord(car));
-  end else if Expr1.NodeType = ntSubranTypeDef then begin
-    {Técnicamente, no existe literal subrango (solo números o caarcetres) a menos que sea
-    una variable. De ser así, no es una expresión constante que se pueda evaluar}
-//    if TSubranTypeDef(Expr1).BaseType = ResolveType('INTEGER') then begin
-//    end else if TSubranTypeDef(Expr1).BaseType = ResolveType('CHAR') then begin
-//    end else begin
-//    end;
-    GenError('Se esperaba una expresión constante', Expr1.SrcPos);
-  end else if Expr1.NodeType = ntEnumTypeDef then begin
-
-  end else begin
-    Result := 0;  // No se puede comparar
-  end;
-end;
 function TSemanticAnalyzer.ResolveType(const TypeName: string): TTypeDef;
 {Resuelve un tipo por su nombre en la tabla de símbolos}
 var
@@ -911,7 +890,7 @@ begin
       for Field in ProcFunctDecl.RecordType.Fields do begin
         if Field is TVarDecl then begin
           FieldSym := TSymbol.Create(TVarDecl(Field).Name, skField);
-          FieldSym.TypeDef := ResolveType(TVarDecl(Field).TypeDef.TypeName);
+          FieldSym.TypeDef := TVarDecl(Field).TypeDef;
           FieldSym.Declaration := Field;
           FCurrentScope.Declare(FieldSym);
         end;
@@ -974,6 +953,10 @@ var
   i: Integer;
   TotalElements: Int64;
 begin
+  if ArrayType.ElemTypeDef = nil then begin
+    GenError('Tipo de elemento no especificado en ARRAY', ArrayType.SrcPos);
+    Exit;
+  end;
   //Visita el tipo de elementos para validar y resolver los tipos.
   VisitNode(ArrayType.ElemTypeDef);
 
@@ -1021,35 +1004,75 @@ var
   i, j: Integer;
   Branch: TVariantBranch;
   astNode: TASTNode;
-  Field : TVarDecl;
+  Field: TVarDecl;
+  SeenNames: TStringList;   // nombres de campo ya vistos (case-insensitive)
+  Name: string;
 begin
-  //Analiza los campos del registro
-  for astNode in RecordType.Fields do begin
-    if astNode.NodeType = ntVarDecl then begin
-      Field := TVarDecl(astNode);
-      //Visita para validar y resolver los tipos alias directos o anidados.
-      VisitNode(Field.TypeDef);
-    end;
-  end;
-  //Visita campo selector, si existe
-  VisitNode(RecordType.VarSelector);
-  //Analiza variantes
-  if RecordType.Branches <> nil then begin
-    for i := 0 to RecordType.Branches.Count - 1 do begin
-      Branch := RecordType.Branches[i];
-      //Analiza selectores
-      for j := 0 to Branch.SelectorValues.Count - 1 do begin
-        VisitNode(Branch.SelectorValues[j]);
+  SeenNames := TStringList.Create;
+  try
+    SeenNames.Sorted := True;
+    SeenNames.CaseSensitive := False;
+
+    // 1) Campos fijos
+    for astNode in RecordType.Fields do begin
+      if astNode.NodeType = ntVarDecl then begin
+        Field := TVarDecl(astNode);
+        Name := Field.Name;
+        if SeenNames.IndexOf(Name) >= 0 then
+          GenError('Campo duplicado en RECORD: ' + Name, Field.SrcPos)
+        else
+          SeenNames.Add(Name);
+        // Visita el tipo del campo (resuelve alias, etc.)
+        if Field.TypeDef <> nil then
+          VisitNode(Field.TypeDef)
+        else
+          GenError('Campo sin tipo: ' + Name, Field.SrcPos);
       end;
-      //Analiza campos
-      for astNode in Branch.Fields do begin
-        if astNode.NodeType = ntVarDecl then begin
-          Field := TVarDecl(astNode);
-          //Visita para validar y resolver los tipos alias directos o anidados.
-          VisitNode(Field.TypeDef);
+    end;
+
+    // 2) Selector de variantes (si existe)
+    if RecordType.VarSelector <> nil then begin
+      Name := RecordType.VarSelector.Name;
+      if SeenNames.IndexOf(Name) >= 0 then
+        GenError('Campo duplicado en RECORD (selector): ' + Name,
+                 RecordType.VarSelector.SrcPos)
+      else
+        SeenNames.Add(Name);
+      if RecordType.VarSelector.TypeDef <> nil then
+        VisitNode(RecordType.VarSelector.TypeDef)
+      else
+        GenError('Selector sin tipo: ' + Name, RecordType.VarSelector.SrcPos);
+    end;
+
+    // 3) Campos de las ramas variantes
+    if RecordType.Branches <> nil then begin
+      for i := 0 to RecordType.Branches.Count - 1 do begin
+        Branch := RecordType.Branches[i];
+
+        // 3a) Valores selectores de la rama (no son nombres de campo, solo expresiones)
+        for j := 0 to Branch.SelectorValues.Count - 1 do
+          VisitNode(Branch.SelectorValues[j]);
+
+        // 3b) Campos de la rama
+        for astNode in Branch.Fields do begin
+          if astNode.NodeType = ntVarDecl then begin
+            Field := TVarDecl(astNode);
+            Name := Field.Name;
+            if SeenNames.IndexOf(Name) >= 0 then
+              GenError('Campo duplicado en RECORD (variante): ' + Name,
+                       Field.SrcPos)
+            else
+              SeenNames.Add(Name);
+            if Field.TypeDef <> nil then
+              VisitNode(Field.TypeDef)
+            else
+              GenError('Campo sin tipo: ' + Name, Field.SrcPos);
+          end;
         end;
       end;
     end;
+  finally
+    SeenNames.Free;
   end;
 end;
 procedure TSemanticAnalyzer.VisitEnumTypeDef(EnumType: TEnumTypeDef);
@@ -1196,11 +1219,19 @@ begin
 end;
 procedure TSemanticAnalyzer.VisitPointerTypeDef(PointerType: TPointerTypeDef);
 begin
+  if PointerType.TargetTypeDef = nil then begin
+    GenError('Tipo de elemento no especificado en POINTER OF', PointerType.SrcPos);
+    Exit;
+  end;
   //Visita para validar y resolver los tipos alias directos o anidados.
   VisitNode(PointerType.TargetTypeDef);
 end;
 procedure TSemanticAnalyzer.VisitSetTypeDef(SetType: TSetTypeDef);
 begin
+  if SetType.ElementType = nil then begin
+    GenError('Tipo de elemento no especificado en SET OF', SetType.SrcPos);
+    Exit;
+  end;
   //Visita para validar y resolver los tipos alias directos o anidados.
   VisitNode(SetType.ElementType);
   //Verificar si el tipo es válido para un conjunto.
@@ -1219,11 +1250,11 @@ begin
       GenError('Se excede el número de elementos permitido para un conjunto.', SetType.SrcPos)
     end;
   end else if SetType.ElementType.NodeType = ntSimpleTypeDef then begin
-
+    GenError('Solo se soportan enumerados de hasta 16 valores.', SetType.SrcPos);
   end else if SetType.ElementType.NodeType = ntAliasTypeDef then begin
-
+    GenError('Solo se soportan enumerados de hasta 16 valores.', SetType.SrcPos);
   end else begin
-
+    GenError('Tipo inválido para conjuntos.', SetType.SrcPos);
   end;
 end;
 {$endregion}
@@ -1309,6 +1340,7 @@ begin
   end;
   //Enlaza a la declaración.
   IdentRef.Declaration := Sym.Declaration;
+  IdentRef.Symbol := Sym;   //Guarda el símbolo resuelto
 
   //Actualiza el tipo de la expresión según el tipo de símbolo
   case Sym.Kind of
@@ -1553,6 +1585,11 @@ begin
         GenError('Declaración inválida para: ' + FuncRef.Name, ProcFuncCall.SrcPos);
         Exit;
       end;
+
+      //Visita siemrpe todos los argumentos (para resolver tipos, enlazar identificadores
+      //y detectar errores dentro de ellos).
+      for i := 0 to ProcFuncCall.Arguments.Count - 1 do
+        VisitNode(ProcFuncCall.Arguments[i]);
       //Valida parámetros
       if Sym.Parameters <> nil then begin
         if ProcFuncCall.Arguments.Count <> Sym.Parameters.Count then
@@ -1562,7 +1599,6 @@ begin
 
         //Verifica tipos de argumentos
         for i := 0 to Min(ProcFuncCall.Arguments.Count, Sym.Parameters.Count) - 1 do begin
-          VisitNode(ProcFuncCall.Arguments[i]);
           ArgType := ProcFuncCall.Arguments[i].ExpTypeDef;
           Param := TVarDecl(Sym.Parameters[i]);
           ResolveTypeDef(Param.TypeDef);   //*** ¿Es necesario? ¿No sería VisitNode()?
@@ -1748,6 +1784,78 @@ begin
 end;
 {$endregion}
 {$region "Visitantes de sentencias"}
+procedure TSemanticAnalyzer.CheckAssignable(Expr: TExpression);
+{Verifica que el nodo "Expr" sea un l-value (destino válido de asignación).
+El nodo "Expr" debe haber sido visitado previamente.}
+var
+  Sym: TSymbol;
+  ParamDecl: TVarDecl;
+begin
+  if Expr = nil then Exit;
+
+  case Expr.NodeType of
+    ntIdentifierRef: begin
+      Sym := TSymbol(TIdentifierRef(Expr).Symbol);
+      if Sym = nil then Exit;   // ya reportado por VisitIdentifierRef
+      case Sym.Kind of
+        skVariable:
+          ; //Se podría restringir la asignación al índice de un FOR, pero lo permitiremos por ahora.
+        skField:
+          ; // asignable
+        skParameter:
+          begin
+            if Sym.IsSelf then
+              GenError('No se puede asignar a Self', Expr.SrcPos)
+            else begin
+              ParamDecl := nil;
+              if (Sym.Declaration <> nil) and (Sym.Declaration.NodeType = ntVarDecl) then
+                ParamDecl := TVarDecl(Sym.Declaration);
+              if (ParamDecl <> nil) and (ParamDecl.ParamType = ptyConst) then
+                GenError('No se puede asignar a un parámetro CONST: ' + Sym.Name,
+                         Expr.SrcPos);
+            end;
+          end;
+        skConstant:
+          GenError('No se puede asignar a la constante: ' + Sym.Name, Expr.SrcPos);
+        skEnumValue:
+          GenError('No se puede asignar a un valor de enumerado: ' + Sym.Name, Expr.SrcPos);
+        skFunction:
+          begin
+            // Asignable SOLO si es la función actual (resultado implícito).
+            if not ((FCurrentProcedure <> nil) and
+                    FCurrentProcedure.IsFunction and
+                    (Sym.Declaration = FCurrentProcedure)) then
+              GenError('No se puede asignar a la función: ' + Sym.Name, Expr.SrcPos);
+          end;
+        skProcedure:
+          GenError('No se puede asignar a un procedimiento: ' + Sym.Name, Expr.SrcPos);
+        skType:
+          GenError('No se puede asignar a un tipo: ' + Sym.Name, Expr.SrcPos);
+      end;
+    end;
+
+    ntFieldAccess:
+      CheckAssignable(TFieldAccess(Expr).RecordVar);
+
+    ntArrayRef:
+      CheckAssignable(TArrayRef(Expr).ArrayVar);
+
+    ntPointerDeref:
+      CheckAssignable(TPointerDeref(Expr).PointerVar);
+
+    ntProcFunctCall:
+      GenError('No se puede asignar al resultado de una llamada', Expr.SrcPos);
+
+    ntBinaryOp, ntUnaryOp:
+      GenError('No se puede asignar a una expresión', Expr.SrcPos);
+
+    ntNumberLiteral, ntBooleanLiteral, ntStringLiteral,
+    ntArrayLiteral, ntRecordLiteral, ntPointerLiteral, ntSetLiteral:
+      GenError('No se puede asignar a un literal', Expr.SrcPos);
+  else
+    GenError('Destino de asignación no válido', Expr.SrcPos);
+  end;
+end;
 procedure TSemanticAnalyzer.VisitAssignment(Assign: TAssignment);
 var
   TargetType, ValueType: TTypeDef;
@@ -1755,7 +1863,7 @@ begin
   //Analiza destino
   VisitNode(Assign.Target);
   TargetType := Assign.Target.ExpTypeDef;
-
+  CheckAssignable(Assign.Target);
   //Analiza valor
   VisitNode(Assign.Value);
   ValueType := Assign.Value.ExpTypeDef;
@@ -2039,10 +2147,16 @@ begin
   Reset;
   RegisterBuiltinTypes;
   RegisterIntrinsicProcedures;
+  if msg.nErrors > 0 then begin
+    //El parser reportó errores; no analizamos un AST posiblemente corrupto.
+    Exit(False);
+  end;
   VisitUnit(Unit0);
   Result := FErrors = 0;
 end;
 procedure TSemanticAnalyzer.Reset;
+{Reinicia al analizador semántico y lo deja listo para otra fase de análisis. Se debería
+llamar siempre a RegisterBuiltinTypes() después de ejecutar este procedimiento.}
 begin
   FGlobalScope.Clear;
   FCurrentScope := FGlobalScope;
@@ -2052,6 +2166,17 @@ begin
   FCurrentUnit := nil;
   FInWith := False;
   FWithScope := nil;
+  // Referencias a tipos predefinidos
+  TYPE_BYTE := nil;
+  TYPE_WORD := nil;
+  TYPE_INTEG := nil;
+  TYPE_REAL := nil;
+  TYPE_BOOL := nil;
+  TYPE_CHAR := nil;
+  TYPE_STRING := nil;
+  TYPE_POINTR := nil;
+  TYPE_SET := nil;
+  // Referencias a funciones del sistema
   SYS_LENGTH := nil;
   SYS_INTTOSTR := nil;
   SYS_FLOATTOSTR := nil;
